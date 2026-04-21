@@ -39,16 +39,15 @@ const findNextAvailableIndex = (numbers) => {
     }
   }
   
-  return null; // All indices are filled
+  return null;
 };
 
-// 📌 API 1: Save number automatically to next available index
-export const saveNumberAuto = async (req, res) => {
+// 📌 API 1: Save number to specific index or auto
+export const saveNumber = async (req, res) => {
   try {
-    const { number } = req.body;
+    const { number, index } = req.body;
     const today = formatDate(new Date());
     
-    // Validation
     if (!number) {
       return res.status(400).json({ 
         success: false, 
@@ -56,7 +55,6 @@ export const saveNumberAuto = async (req, res) => {
       });
     }
     
-    // Get or create today's result
     let result = await Result.findOne({ date: today });
     
     if (!result) {
@@ -71,33 +69,43 @@ export const saveNumberAuto = async (req, res) => {
       });
     }
     
-    // Find next available index
-    const nextIndex = findNextAvailableIndex(result.numbers);
-    
-    if (!nextIndex) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'All 4 numbers for today are already saved. Cannot add more.' 
-      });
+    // If specific index provided, save to that index
+    let savedIndex = index;
+    if (savedIndex) {
+      if (!['index1', 'index2', 'index3', 'index4'].includes(savedIndex)) {
+        return res.status(400).json({ 
+          success: false, 
+          error: 'Invalid index. Use index1, index2, index3, or index4' 
+        });
+      }
+      result.numbers[savedIndex] = number;
+    } else {
+      // Auto-find next available index
+      savedIndex = findNextAvailableIndex(result.numbers);
+      if (!savedIndex) {
+        return res.status(400).json({ 
+          success: false, 
+          error: 'All 4 slots are already filled' 
+        });
+      }
+      result.numbers[savedIndex] = number;
     }
     
-    // Save number to the available index
-    result.numbers[nextIndex] = number;
     result.updatedAt = new Date();
     await result.save();
     
-    // Count how many numbers are saved
     const savedCount = Object.values(result.numbers).filter(v => v !== 'WAIT').length;
     
     res.json({
       success: true,
-      message: `Number saved at ${nextIndex}`,
+      message: `Number saved at ${savedIndex}`,
       data: {
         date: result.date,
-        savedIndex: nextIndex,
+        savedIndex: savedIndex,
         numbers: result.numbers,
         savedCount: savedCount,
         remainingSlots: 4 - savedCount,
+        isComplete: savedCount === 4,
         updatedAt: result.updatedAt
       }
     });
@@ -111,13 +119,318 @@ export const saveNumberAuto = async (req, res) => {
   }
 };
 
-// 📌 API 2: Save multiple numbers at once (auto-fill sequentially)
+// 📌 API 2: Update specific index
+export const updateNumberByIndex = async (req, res) => {
+  try {
+    const { date, index, number } = req.body;
+    
+    if (!date || !index || !number) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Date, index, and number are required' 
+      });
+    }
+    
+    if (!['index1', 'index2', 'index3', 'index4'].includes(index)) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Invalid index' 
+      });
+    }
+    
+    let result = await Result.findOne({ date });
+    
+    if (!result) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'No result found for this date' 
+      });
+    }
+    
+    result.numbers[index] = number;
+    result.updatedAt = new Date();
+    await result.save();
+    
+    const savedCount = Object.values(result.numbers).filter(v => v !== 'WAIT').length;
+    
+    res.json({
+      success: true,
+      message: `Updated ${index} to ${number}`,
+      data: {
+        date: result.date,
+        numbers: result.numbers,
+        savedCount: savedCount,
+        isComplete: savedCount === 4,
+        updatedAt: result.updatedAt
+      }
+    });
+    
+  } catch (error) {
+    console.error('Update error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to update number' 
+    });
+  }
+};
+
+// 📌 API 3: Delete single index from a specific date
+export const deleteNumberByIndex = async (req, res) => {
+  try {
+    const { date, index } = req.params;
+    
+    if (!date || !index) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Date and index are required' 
+      });
+    }
+    
+    if (!['index1', 'index2', 'index3', 'index4'].includes(index)) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Invalid index' 
+      });
+    }
+    
+    const result = await Result.findOne({ date });
+    
+    if (!result) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'No result found for this date' 
+      });
+    }
+    
+    result.numbers[index] = 'WAIT';
+    result.updatedAt = new Date();
+    await result.save();
+    
+    const savedCount = Object.values(result.numbers).filter(v => v !== 'WAIT').length;
+    
+    res.json({
+      success: true,
+      message: `Deleted ${index} successfully`,
+      data: {
+        date: result.date,
+        numbers: result.numbers,
+        savedCount: savedCount,
+        remainingSlots: 4 - savedCount,
+        isComplete: savedCount === 4,
+        updatedAt: result.updatedAt
+      }
+    });
+    
+  } catch (error) {
+    console.error('Delete error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to delete number' 
+    });
+  }
+};
+
+// 📌 API 4: Delete entire day's results
+export const deleteFullDay = async (req, res) => {
+  try {
+    const { date } = req.params;
+    
+    if (!date) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Date is required' 
+      });
+    }
+    
+    const result = await Result.findOne({ date });
+    
+    if (!result) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'No result found for this date' 
+      });
+    }
+    
+    // Reset all numbers to WAIT
+    result.numbers = {
+      index1: 'WAIT',
+      index2: 'WAIT',
+      index3: 'WAIT',
+      index4: 'WAIT'
+    };
+    result.updatedAt = new Date();
+    await result.save();
+    
+    res.json({
+      success: true,
+      message: `All results for ${date} deleted successfully`,
+      data: {
+        date: result.date,
+        numbers: result.numbers,
+        savedCount: 0,
+        isComplete: false,
+        updatedAt: result.updatedAt
+      }
+    });
+    
+  } catch (error) {
+    console.error('Delete full day error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to delete results' 
+    });
+  }
+};
+
+// 📌 API 5: Bulk delete multiple indices from a date
+export const bulkDeleteIndices = async (req, res) => {
+  try {
+    const { date, indices } = req.body;
+    
+    if (!date || !indices || !Array.isArray(indices) || indices.length === 0) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Date and indices array are required' 
+      });
+    }
+    
+    const result = await Result.findOne({ date });
+    
+    if (!result) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'No result found for this date' 
+      });
+    }
+    
+    // Delete selected indices
+    const deletedIndices = [];
+    for (const index of indices) {
+      if (['index1', 'index2', 'index3', 'index4'].includes(index)) {
+        if (result.numbers[index] !== 'WAIT') {
+          result.numbers[index] = 'WAIT';
+          deletedIndices.push(index);
+        }
+      }
+    }
+    
+    result.updatedAt = new Date();
+    await result.save();
+    
+    const savedCount = Object.values(result.numbers).filter(v => v !== 'WAIT').length;
+    
+    res.json({
+      success: true,
+      message: `Deleted ${deletedIndices.length} indices successfully`,
+      data: {
+        date: result.date,
+        deletedIndices: deletedIndices,
+        numbers: result.numbers,
+        savedCount: savedCount,
+        remainingSlots: 4 - savedCount,
+        isComplete: savedCount === 4,
+        updatedAt: result.updatedAt
+      }
+    });
+    
+  } catch (error) {
+    console.error('Bulk delete error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to delete indices' 
+    });
+  }
+};
+
+// 📌 API 6: Bulk delete multiple dates
+export const bulkDeleteDates = async (req, res) => {
+  try {
+    const { dates } = req.body;
+    
+    if (!dates || !Array.isArray(dates) || dates.length === 0) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Dates array is required' 
+      });
+    }
+    
+    const deletedDates = [];
+    for (const date of dates) {
+      const result = await Result.findOne({ date });
+      if (result) {
+        result.numbers = {
+          index1: 'WAIT',
+          index2: 'WAIT',
+          index3: 'WAIT',
+          index4: 'WAIT'
+        };
+        result.updatedAt = new Date();
+        await result.save();
+        deletedDates.push(date);
+      }
+    }
+    
+    res.json({
+      success: true,
+      message: `Reset ${deletedDates.length} date(s) successfully`,
+      data: {
+        deletedDates: deletedDates,
+        count: deletedDates.length
+      }
+    });
+    
+  } catch (error) {
+    console.error('Bulk delete dates error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to delete dates' 
+    });
+  }
+};
+
+// 📌 API 7: Get single index value for update
+export const getIndexValue = async (req, res) => {
+  try {
+    const { date, index } = req.params;
+    
+    const result = await Result.findOne({ date });
+    
+    if (!result) {
+      return res.json({
+        success: true,
+        data: {
+          date: date,
+          index: index,
+          value: 'WAIT'
+        }
+      });
+    }
+    
+    res.json({
+      success: true,
+      data: {
+        date: result.date,
+        index: index,
+        value: result.numbers[index] || 'WAIT'
+      }
+    });
+    
+  } catch (error) {
+    console.error('Get index error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to fetch index value' 
+    });
+  }
+};
+
+// 📌 Keep existing functions below...
+export const saveNumberAuto = saveNumber;
 export const saveMultipleNumbersAuto = async (req, res) => {
   try {
     const { numbers } = req.body;
     const today = formatDate(new Date());
     
-    // Validation
     if (!numbers || !Array.isArray(numbers)) {
       return res.status(400).json({ 
         success: false, 
@@ -132,7 +445,6 @@ export const saveMultipleNumbersAuto = async (req, res) => {
       });
     }
     
-    // Get or create today's result
     let result = await Result.findOne({ date: today });
     
     if (!result) {
@@ -147,27 +459,20 @@ export const saveMultipleNumbersAuto = async (req, res) => {
       });
     }
     
-    // Get currently filled indices
-    const filledIndices = [];
     const availableIndices = [];
-    
     ['index1', 'index2', 'index3', 'index4'].forEach(index => {
       if (result.numbers[index] === 'WAIT') {
         availableIndices.push(index);
-      } else {
-        filledIndices.push(index);
       }
     });
     
-    // Check if enough slots available
     if (availableIndices.length < numbers.length) {
       return res.status(400).json({ 
         success: false, 
-        error: `Only ${availableIndices.length} slots available. Cannot save ${numbers.length} numbers.` 
+        error: `Only ${availableIndices.length} slots available` 
       });
     }
     
-    // Save numbers sequentially to available indices
     const savedInfo = [];
     for (let i = 0; i < numbers.length; i++) {
       const index = availableIndices[i];
@@ -202,7 +507,6 @@ export const saveMultipleNumbersAuto = async (req, res) => {
   }
 };
 
-// 📌 API 3: Reset today's numbers (clear all or specific index)
 export const resetNumbers = async (req, res) => {
   try {
     const { index } = req.body;
@@ -218,16 +522,14 @@ export const resetNumbers = async (req, res) => {
     }
     
     if (index) {
-      // Reset specific index
       if (!['index1', 'index2', 'index3', 'index4'].includes(index)) {
         return res.status(400).json({ 
           success: false, 
-          error: 'Invalid index. Use index1, index2, index3, or index4' 
+          error: 'Invalid index' 
         });
       }
       result.numbers[index] = 'WAIT';
     } else {
-      // Reset all indices
       result.numbers = {
         index1: 'WAIT',
         index2: 'WAIT',
@@ -258,7 +560,6 @@ export const resetNumbers = async (req, res) => {
   }
 };
 
-// 📌 Get today's numbers
 export const getTodayNumbers = async (req, res) => {
   try {
     const today = formatDate(new Date());
@@ -287,7 +588,6 @@ export const getTodayNumbers = async (req, res) => {
   }
 };
 
-// 📌 Get yesterday's numbers
 export const getYesterdayNumbers = async (req, res) => {
   try {
     const yesterday = new Date();
@@ -336,10 +636,9 @@ export const getYesterdayNumbers = async (req, res) => {
   }
 };
 
-// 📌 Get all historical data (date wise)
 export const getAllHistory = async (req, res) => {
   try {
-    const { startDate, endDate, limit = 30 } = req.query;
+    const { startDate, endDate, limit = 100 } = req.query;
     
     let query = {};
     
@@ -355,7 +654,6 @@ export const getAllHistory = async (req, res) => {
       .sort({ date: -1 })
       .limit(parseInt(limit));
     
-    // Format the response with saved count
     const history = results.map(result => {
       const savedCount = Object.values(result.numbers).filter(v => v !== 'WAIT').length;
       return {
@@ -382,12 +680,10 @@ export const getAllHistory = async (req, res) => {
   }
 };
 
-// 📌 Get numbers by specific date
 export const getNumbersByDate = async (req, res) => {
   try {
     const { date } = req.params;
     
-    // Validate date format (YYYY-MM-DD)
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(date)) {
       return res.status(400).json({ 
@@ -438,7 +734,6 @@ export const getNumbersByDate = async (req, res) => {
   }
 };
 
-// 📌 Get next available index info
 export const getNextAvailableIndex = async (req, res) => {
   try {
     const today = formatDate(new Date());

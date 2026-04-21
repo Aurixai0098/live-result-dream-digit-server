@@ -1,6 +1,12 @@
 import express from 'express';
 import {
-  saveNumberAuto,
+  saveNumber,
+  updateNumberByIndex,
+  deleteNumberByIndex,
+  deleteFullDay,
+  bulkDeleteIndices,
+  bulkDeleteDates,
+  getIndexValue,
   saveMultipleNumbersAuto,
   resetNumbers,
   getTodayNumbers,
@@ -12,28 +18,26 @@ import {
 
 const router = express.Router();
 
-// POST /api/results/save - Auto-save number to next available index
-router.post('/save', saveNumberAuto);
+// 📌 Save/Update APIs
+router.post('/save', saveNumber);
+router.put('/update', updateNumberByIndex);
 
-// POST /api/results/save-multiple - Auto-save multiple numbers
-router.post('/save-multiple', saveMultipleNumbersAuto);
+// 📌 Delete APIs
+router.delete('/delete/:date/:index', deleteNumberByIndex);
+router.delete('/delete-day/:date', deleteFullDay);
+router.post('/bulk-delete-indices', bulkDeleteIndices);
+router.post('/bulk-delete-dates', bulkDeleteDates);
 
-// POST /api/results/reset - Reset numbers (all or specific index)
-router.post('/reset', resetNumbers);
-
-// GET /api/results/next-index - Get next available index info
+// 📌 Get APIs
+router.get('/index/:date/:index', getIndexValue);
 router.get('/next-index', getNextAvailableIndex);
-
-// GET /api/results/today - Get today's numbers
 router.get('/today', getTodayNumbers);
-
-// GET /api/results/yesterday - Get yesterday's numbers
 router.get('/yesterday', getYesterdayNumbers);
-
-// GET /api/results/history - Get all history
 router.get('/history', getAllHistory);
-
-// GET /api/results/date/:date - Get numbers by specific date
 router.get('/date/:date', getNumbersByDate);
+
+// 📌 Legacy/Additional APIs
+router.post('/save-multiple', saveMultipleNumbersAuto);
+router.post('/reset', resetNumbers);
 
 export default router;
